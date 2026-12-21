@@ -8,7 +8,7 @@
 
 > **Mobile-first calorie and macro diary** featuring a multimodal AI meal assistant, real-time 1:1 partner sync, barcode scanning with Open Food Facts fallback, and a multi-source nutrition catalog.
 
-Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend with an **ASP.NET Core 10 + EF Core (SQLite)** REST API, secured by **Clerk JWT** authentication and backed by **71 automated integration and UI tests**.
+Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend with an **ASP.NET Core 10 + EF Core (SQLite / PostgreSQL)** REST API, secured by **Clerk JWT** authentication, rate limiting, and backed by **89 automated integration, unit, and UI tests**.
 
 ---
 
@@ -32,6 +32,9 @@ Built as a full-stack personal nutrition platform combining a **Next.js 16 + Typ
 * **Partner Sync (1:1 Shared Diary)**
   * Pair two accounts using single-use 6-digit codes with a 15-minute TTL.
   * View and log meals into your partner's diary while preserving an explicit `CreatedByUserId` audit trail on every entry.
+* **Security & Production Readiness**
+  * Explicit server-side auth and per-user rate limiting on Next.js AI routes (`20 req/min`) and ASP.NET Core partner pairing (`5 req/min`), strict product ownership checks protecting verified catalog items, non-negative backend nutrition/amount validation, reverse-proxy header handling, and a `/health` readiness probe.
+  * Multi-stage non-root .NET 10 `Dockerfile` + `fly.toml` ready for **Fly.io** (`waw` region) paired with **Neon PostgreSQL** and **Vercel** over HTTPS (required for iOS Safari camera scanning and PWA install).
 * **Serving Units, Custom Goals & Historical Integrity**
   * Per-product serving units (`portion`, `package`, `slice`, `spoon`, etc.) with personal recently-used serving quick rows.
   * Daily kcal and macro targets persisted per user, language-aware Open Food Facts lookups (`lc=en` / `lc=pl`), full English / Polish UI localization, and installable PWA configuration.
@@ -45,7 +48,7 @@ flowchart LR
     Client["Mobile / Desktop PWA\n(Next.js 16 · React 19 · Clerk)"]
     Bff["Next.js Server Routes\n/api/analyze-meal · /api/analyze-label"]
     Api["ASP.NET Core 10 Web API\n(Controllers · EF Core · JWT Auth)"]
-    Db[("SQLite\npiccolo.db")]
+    Db[("SQLite (local)\nPostgreSQL (cloud)")]
     Ai["AI Vision Providers\nGemini 3 Flash -> OpenAI GPT-4o"]
     Off["Open Food Facts API"]
     Clerk["Clerk Auth & JWKS"]
@@ -72,9 +75,12 @@ flowchart LR
 3. **Local-First Search Ranking with Personal History Boost ([ProductsController.cs](backend/Piccolo.Api/Controllers/ProductsController.cs), [SearchTextHelper.cs](backend/Piccolo.Api/Services/SearchTextHelper.cs))**
    * *Decision:* Query and score normalized local products first (boosting verified items and foods logged by the user in the last 90 days) before falling back to Open Food Facts.
    * *Tradeoff:* Keeps search latency predictable even on SQLite while surfacing relevant local foods immediately without external network dependency.
-4. **Isolated Full-Stack Test Harness ([CustomWebApplicationFactory.cs](backend/Piccolo.Api.Tests/Helpers/CustomWebApplicationFactory.cs))**
+4. **Dual-Provider Persistence & Cloud Readiness ([DatabaseConnectionHelper.cs](backend/Piccolo.Api/Data/DatabaseConnectionHelper.cs), [Dockerfile](backend/Piccolo.Api/Dockerfile))**
+   * *Decision:* Keep SQLite as the zero-config default for local development and tests while adding a dedicated `PostgresAppDbContext` + `InitialPostgres` migration (`Npgsql`) and `--connection` flag in `CatalogImporter` for cloud deployments.
+   * *Tradeoff:* Maintains two migration histories in exchange for frictionless local onboarding and seamless production scaling on Neon PostgreSQL + Fly.io.
+5. **Isolated Full-Stack Test Harness ([CustomWebApplicationFactory.cs](backend/Piccolo.Api.Tests/Helpers/CustomWebApplicationFactory.cs))**
    * *Decision:* Replace file-backed SQLite, Clerk JWKS validation, and live Open Food Facts HTTP calls with an in-memory SQLite connection, `TestAuthHandler`, and `MockOpenFoodFactsService` in xUnit, and mock `fetch`/Clerk in Vitest.
-   * *Tradeoff:* Enables deterministic, zero-secret CI runs across all 71 tests in seconds.
+   * *Tradeoff:* Enables deterministic, zero-secret CI runs across all 89 tests in seconds.
 
 ---
 
@@ -83,10 +89,11 @@ flowchart LR
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript 5.7, Tailwind CSS 4, `lucide-react`, `sonner`, `react-zxing` |
-| **Backend** | ASP.NET Core 10, Entity Framework Core 10, SQLite, JWT Bearer Authentication |
+| **Backend** | ASP.NET Core 10, Entity Framework Core 10, SQLite / PostgreSQL (`Npgsql`), JWT Bearer Auth, Built-in Rate Limiter |
 | **Auth & AI** | Clerk (`@clerk/nextjs` + JWKS verification), Google Gemini Vision API, OpenAI Vision API |
-| **Data & ETL** | Python 3 ETL pipeline (`tools/catalog-etl/`), C# `CatalogImporter` CLI, Open Food Facts API |
-| **Testing & CI** | xUnit + `WebApplicationFactory` (51 tests), Vitest + React Testing Library (20 tests), GitHub Actions |
+| **Data & ETL** | Python 3 ETL pipeline (`tools/catalog-etl/`), C# `CatalogImporter` CLI (`--db` / `--connection`), Open Food Facts API |
+| **Deployment** | Multi-stage Docker (.NET 10), Fly.io (`fly.toml`), Neon PostgreSQL, Vercel |
+| **Testing & CI** | xUnit + `WebApplicationFactory` (63 tests), Vitest + React Testing Library (26 tests), GitHub Actions |
 
 ---
 
@@ -95,10 +102,10 @@ flowchart LR
 All suites run completely offline with mocked external dependencies:
 
 ```bash
-# Backend integration tests (51 xUnit tests)
+# Backend integration tests (63 xUnit tests)
 dotnet test backend/Piccolo.Api.Tests
 
-# Frontend typecheck & unit/component tests (20 Vitest tests across 6 files)
+# Frontend typecheck & unit/component tests (26 Vitest tests across 7 files)
 cd frontend
 npm run typecheck
 npm test
@@ -145,8 +152,8 @@ Open [http://localhost:3000](http://localhost:3000).
 ```text
 ├── .github/workflows/ci.yml      # Automated backend + frontend CI checks
 ├── backend/
-│   ├── Piccolo.Api/              # ASP.NET Core 10 API (Controllers, Models, Services, Import, Migrations)
-│   └── Piccolo.Api.Tests/        # 51 xUnit integration tests with in-memory SQLite
+│   ├── Piccolo.Api/              # ASP.NET Core 10 API (Controllers, Models, Services, Import, Migrations, Dockerfile)
+│   └── Piccolo.Api.Tests/        # 63 xUnit integration & security tests with in-memory SQLite
 ├── frontend/
 │   └── src/
 │       ├── app/                  # App Router pages + AI route handlers (/api/analyze-meal, /api/analyze-label)
