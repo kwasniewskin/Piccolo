@@ -166,6 +166,12 @@ public class ProductsController : ControllerBase
     [HttpPost("import")]
     public async Task<ActionResult<Product>> Import([FromBody] Product product)
     {
+        var nutritionError = ValidateNutrition(product);
+        if (nutritionError != null)
+        {
+            return BadRequest(new { message = nutritionError });
+        }
+
         var unitError = ValidateUnits(product.Units);
         if (unitError != null)
         {
@@ -185,6 +191,9 @@ public class ProductsController : ControllerBase
             }
         }
 
+        product.CreatedByUserId = GetCurrentClerkUserId();
+        product.IsVerified = false;
+        product.ImportBatchId = null;
         NormalizeUnitsForInsert(product);
 
         // Persist product
@@ -201,12 +210,21 @@ public class ProductsController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<Product>> Create([FromBody] Product product)
     {
+        var nutritionError = ValidateNutrition(product);
+        if (nutritionError != null)
+        {
+            return BadRequest(new { message = nutritionError });
+        }
+
         var unitError = ValidateUnits(product.Units);
         if (unitError != null)
         {
             return BadRequest(new { message = unitError });
         }
 
+        product.CreatedByUserId = GetCurrentClerkUserId();
+        product.IsVerified = false;
+        product.ImportBatchId = null;
         NormalizeUnitsForInsert(product);
 
         _context.Products.Add(product);
@@ -242,6 +260,12 @@ public class ProductsController : ControllerBase
     [HttpPut("{id}")]
     public async Task<ActionResult<Product>> Update(int id, [FromBody] Product product)
     {
+        var nutritionError = ValidateNutrition(product);
+        if (nutritionError != null)
+        {
+            return BadRequest(new { message = nutritionError });
+        }
+
         var unitError = ValidateUnits(product.Units);
         if (unitError != null)
         {
@@ -257,6 +281,11 @@ public class ProductsController : ControllerBase
             return NotFound(new { message = "Product not found" });
         }
 
+        if (!CanModifyProduct(existingProduct))
+        {
+            return Forbid();
+        }
+
         // Update product fields
         existingProduct.Barcode = product.Barcode;
         existingProduct.Name = product.Name;
@@ -270,6 +299,9 @@ public class ProductsController : ControllerBase
         existingProduct.SugarsPer100g = product.SugarsPer100g;
         existingProduct.FiberPer100g = product.FiberPer100g;
         existingProduct.SaltPer100g = product.SaltPer100g;
+        existingProduct.CholesterolMgPer100g = product.CholesterolMgPer100g;
+        existingProduct.MonounsaturatedFatPer100g = product.MonounsaturatedFatPer100g;
+        existingProduct.PolyunsaturatedFatPer100g = product.PolyunsaturatedFatPer100g;
         existingProduct.PackageWeightGrams = product.PackageWeightGrams;
         existingProduct.DefaultServingGrams = product.DefaultServingGrams;
         existingProduct.Ingredients = product.Ingredients;
@@ -283,6 +315,57 @@ public class ProductsController : ControllerBase
         await _context.SaveChangesAsync();
 
         return Ok(existingProduct);
+    }
+
+    private string? GetCurrentClerkUserId() =>
+        User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+    private bool CanModifyProduct(Product product)
+    {
+        var currentClerkId = GetCurrentClerkUserId();
+        return !product.IsVerified
+            && product.ImportBatchId == null
+            && !string.IsNullOrEmpty(product.CreatedByUserId)
+            && !string.IsNullOrEmpty(currentClerkId)
+            && string.Equals(product.CreatedByUserId, currentClerkId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Validates nutrition and weight values are finite and non-negative.
+    /// Zero is allowed for optional fields to stay compatible with AI label extraction payloads.
+    /// </summary>
+    private static string? ValidateNutrition(Product product)
+    {
+        if (!double.IsFinite(product.CaloriesPer100g) || product.CaloriesPer100g < 0 ||
+            !double.IsFinite(product.ProteinPer100g) || product.ProteinPer100g < 0 ||
+            !double.IsFinite(product.FatPer100g) || product.FatPer100g < 0 ||
+            !double.IsFinite(product.CarbsPer100g) || product.CarbsPer100g < 0)
+        {
+            return "Wartości odżywcze na 100 g nie mogą być ujemne ani nieprawidłowe.";
+        }
+
+        float?[] optionalValues =
+        {
+            product.SaturatedFatPer100g,
+            product.SugarsPer100g,
+            product.FiberPer100g,
+            product.SaltPer100g,
+            product.CholesterolMgPer100g,
+            product.MonounsaturatedFatPer100g,
+            product.PolyunsaturatedFatPer100g,
+            product.PackageWeightGrams,
+            product.DefaultServingGrams
+        };
+
+        foreach (var value in optionalValues)
+        {
+            if (value.HasValue && (!float.IsFinite(value.Value) || value.Value < 0))
+            {
+                return "Opcjonalne wartości odżywcze i wagi nie mogą być ujemne ani nieprawidłowe.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -332,8 +415,14 @@ public class ProductsController : ControllerBase
     [HttpDelete("sample-products")]
     public async Task<ActionResult<object>> DeleteSampleProducts()
     {
+        var currentClerkId = GetCurrentClerkUserId();
+        if (string.IsNullOrEmpty(currentClerkId))
+        {
+            return Forbid();
+        }
+
         var sampleProducts = await _context.Products
-            .Where(p => p.ImportBatchId == null && !p.IsVerified && (p.Barcode == null || p.Barcode == ""))
+            .Where(p => p.CreatedByUserId == currentClerkId && p.ImportBatchId == null && !p.IsVerified && (p.Barcode == null || p.Barcode == ""))
             .ToListAsync();
 
         if (sampleProducts.Count == 0)
@@ -359,6 +448,11 @@ public class ProductsController : ControllerBase
         if (product == null)
         {
             return NotFound();
+        }
+
+        if (!CanModifyProduct(product))
+        {
+            return Forbid();
         }
 
         _context.Products.Remove(product);

@@ -1,7 +1,11 @@
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Piccolo.Api.Data;
 using Piccolo.Api.Import;
@@ -15,9 +19,22 @@ if (args.Length >= 1 && args[0] == "import-catalog")
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
-// Configure Entity Framework Core with SQLite
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite("Data Source=piccolo.db"));
+// Configure Entity Framework Core with PostgreSQL (cloud) or SQLite (local default)
+var connectionString = DatabaseConnectionHelper.ResolveConnectionString(builder.Configuration);
+var usePostgres = DatabaseConnectionHelper.IsPostgres(connectionString);
+
+if (usePostgres)
+{
+    var normalizedPostgres = DatabaseConnectionHelper.NormalizePostgresConnectionString(connectionString);
+    builder.Services.AddDbContext<PostgresAppDbContext>(options =>
+        options.UseNpgsql(normalizedPostgres));
+    builder.Services.AddScoped<AppDbContext>(sp => sp.GetRequiredService<PostgresAppDbContext>());
+}
+else
+{
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseSqlite(connectionString));
+}
 
 // Register application services
 builder.Services.AddHttpContextAccessor();
@@ -54,6 +71,37 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
+// Rate limiting (protects 6-digit partner pairing code endpoint against brute-force attempts)
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("partner-accept-code", httpContext =>
+    {
+        var partitionKey =
+            httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ??
+            httpContext.Connection.RemoteIpAddress?.ToString() ??
+            "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0,
+            });
+    });
+});
+
+// Configure forwarded headers for cloud reverse proxies (Fly.io, Railway, Render)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // Configure JSON serialization
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -62,7 +110,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
 });
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+var allowedOriginsFromEnv = Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS")?
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+var allowedOrigins = allowedOriginsFromEnv is { Length: > 0 }
+    ? allowedOriginsFromEnv
+    : builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+
 if (allowedOrigins == null || allowedOrigins.Length == 0)
 {
     allowedOrigins = new[] { "http://localhost:3000", "http://localhost:3001" };
@@ -94,6 +148,22 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 
 var app = builder.Build();
 
+// Optionally apply pending migrations on startup (enabled in cloud deployments)
+var runMigrationsOnStartup = string.Equals(
+    builder.Configuration["RUN_MIGRATIONS_ON_STARTUP"] ?? Environment.GetEnvironmentVariable("RUN_MIGRATIONS_ON_STARTUP"),
+    "true",
+    StringComparison.OrdinalIgnoreCase);
+
+if (runMigrationsOnStartup)
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+}
+
+// Respect reverse-proxy headers (must run before auth/CORS/rate-limiting)
+app.UseForwardedHeaders();
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -103,11 +173,23 @@ if (app.Environment.IsDevelopment())
 // Enable CORS
 app.UseCors();
 
-app.UseHttpsRedirection();
+// Skip HTTPS redirection behind cloud TLS-terminating proxies or inside containers
+var disableHttpsRedirection =
+    string.Equals(Environment.GetEnvironmentVariable("DISABLE_HTTPS_REDIRECTION"), "true", StringComparison.OrdinalIgnoreCase) ||
+    string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase);
 
-// Authentication and authorization must run before MapControllers
+if (!disableHttpsRedirection)
+{
+    app.UseHttpsRedirection();
+}
+
+// Authentication and authorization must run before rate limiting and MapControllers
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
+
+// Anonymous health-check endpoint for cloud platforms (Fly.io, Railway, etc.)
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 // Map API controllers
 app.MapControllers();

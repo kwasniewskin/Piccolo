@@ -1,0 +1,33 @@
+# Fly.io configuration for Piccolo API (Warsaw region)
+# Deploy from backend/Piccolo.Api: fly deploy
+app = 'piccolo-api'
+primary_region = 'waw'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  ASPNETCORE_ENVIRONMENT = 'Production'
+  ASPNETCORE_URLS = 'http://+:8080'
+  DISABLE_HTTPS_REDIRECTION = 'true'
+  RUN_MIGRATIONS_ON_STARTUP = 'true'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    method = 'GET'
+    path = '/health'
+
+[[vm]]
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 1

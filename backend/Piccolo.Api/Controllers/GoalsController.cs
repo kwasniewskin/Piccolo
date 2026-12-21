@@ -63,6 +63,14 @@ public class GoalsController : ControllerBase
     [HttpPut]
     public async Task<ActionResult<GoalsDto>> Update([FromBody] GoalsDto dto)
     {
+        if (!double.IsFinite(dto.Kcal) || dto.Kcal < 0 ||
+            !double.IsFinite(dto.Protein) || dto.Protein < 0 ||
+            !double.IsFinite(dto.Fat) || dto.Fat < 0 ||
+            !double.IsFinite(dto.Carbs) || dto.Carbs < 0)
+        {
+            return BadRequest(new { message = "Cele nie mogą być ujemne ani nieprawidłowe." });
+        }
+
         var user = await _userService.GetOrCreateCurrentUserAsync();
 
         user.CalorieGoal = dto.Kcal;

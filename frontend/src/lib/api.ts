@@ -10,8 +10,14 @@
 import type { DiaryEntry, MealType, Product, Macros } from './types'
 import { auth } from '@clerk/nextjs/server'
 
-// API_BASE uses the current hostname so requests work across localhost and LAN clients.
-const API_BASE = typeof window !== 'undefined' ? `http://${window.location.hostname}:5022/api` : 'http://localhost:5022/api'
+// API_BASE prefers NEXT_PUBLIC_API_URL (required in production over HTTPS) and falls back
+// to the current hostname on port 5022 for local/LAN development.
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, '')
+const API_BASE =
+  configuredApiBase ||
+  (typeof window !== 'undefined'
+    ? `http://${window.location.hostname}:5022/api`
+    : 'http://localhost:5022/api')
 
 // Export API_BASE for client components
 export { API_BASE }

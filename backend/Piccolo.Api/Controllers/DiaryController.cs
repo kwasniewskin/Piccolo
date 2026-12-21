@@ -85,13 +85,34 @@ public class DiaryController : ControllerBase
         {
             return BadRequest("Wpis musi zawierać albo ProductId, albo dane produktu (CustomName, CustomCalories, etc.)");
         }
+
+        // Validate amounts and custom nutrition values
+        if (dto.ProductId.HasValue)
+        {
+            if (!dto.AmountInGrams.HasValue || !double.IsFinite(dto.AmountInGrams.Value) || dto.AmountInGrams.Value <= 0)
+            {
+                return BadRequest("AmountInGrams musi być większe od 0.");
+            }
+        }
+        else if (dto.AmountInGrams.HasValue && (!double.IsFinite(dto.AmountInGrams.Value) || dto.AmountInGrams.Value < 0))
+        {
+            return BadRequest("AmountInGrams nie może być ujemne.");
+        }
+
+        if (HasInvalidOptionalFloat(dto.CustomCalories) ||
+            HasInvalidOptionalFloat(dto.CustomProtein) ||
+            HasInvalidOptionalFloat(dto.CustomFat) ||
+            HasInvalidOptionalFloat(dto.CustomCarbs))
+        {
+            return BadRequest("Wartości odżywcze wpisu własnego nie mogą być ujemne ani nieprawidłowe.");
+        }
         
         // Serving unit fields must be provided together and quantity must be positive
         if ((dto.UnitKey == null) != (dto.UnitQuantity == null))
         {
             return BadRequest("UnitKey i UnitQuantity muszą być podane razem.");
         }
-        if (dto.UnitQuantity is <= 0)
+        if (dto.UnitQuantity.HasValue && (!double.IsFinite(dto.UnitQuantity.Value) || dto.UnitQuantity.Value <= 0))
         {
             return BadRequest("UnitQuantity musi być większe od 0.");
         }
@@ -168,6 +189,32 @@ public class DiaryController : ControllerBase
         if (!hasAccess)
         {
             return Forbid();
+        }
+
+        // Validate updated amounts and custom nutrition values
+        if (dto.AmountInGrams.HasValue)
+        {
+            if (entry.ProductId.HasValue && (!double.IsFinite(dto.AmountInGrams.Value) || dto.AmountInGrams.Value <= 0))
+            {
+                return BadRequest("AmountInGrams musi być większe od 0.");
+            }
+            if (!entry.ProductId.HasValue && (!double.IsFinite(dto.AmountInGrams.Value) || dto.AmountInGrams.Value < 0))
+            {
+                return BadRequest("AmountInGrams nie może być ujemne.");
+            }
+        }
+
+        if (dto.UnitQuantity.HasValue && (!double.IsFinite(dto.UnitQuantity.Value) || dto.UnitQuantity.Value <= 0))
+        {
+            return BadRequest("UnitQuantity musi być większe od 0.");
+        }
+
+        if (HasInvalidOptionalFloat(dto.CustomCalories) ||
+            HasInvalidOptionalFloat(dto.CustomProtein) ||
+            HasInvalidOptionalFloat(dto.CustomFat) ||
+            HasInvalidOptionalFloat(dto.CustomCarbs))
+        {
+            return BadRequest("Wartości odżywcze wpisu własnego nie mogą być ujemne ani nieprawidłowe.");
         }
 
         // Update shared metadata fields
@@ -323,6 +370,9 @@ public class DiaryController : ControllerBase
 
         return Ok(entry);
     }
+
+    private static bool HasInvalidOptionalFloat(float? value) =>
+        value.HasValue && (!float.IsFinite(value.Value) || value.Value < 0);
 }
 
 /// <summary>

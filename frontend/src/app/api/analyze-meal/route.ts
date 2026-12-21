@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@clerk/nextjs/server'
 import { AiProviderError, callVisionJsonModel } from '@/lib/ai-provider'
+import { checkRateLimit } from '@/lib/rate-limit'
+
+export const maxDuration = 60
+
+const AI_RATE_LIMIT = 20
+const AI_RATE_WINDOW_MS = 60_000
 import type {
   AiAnalyzedIngredient,
   AiIngredientSourceType,
@@ -360,6 +367,19 @@ function normalizeAnalyzeMealResponse(
 }
 
 export async function POST(request: NextRequest) {
+  const { userId } = await auth()
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const rateLimit = checkRateLimit(`analyze-meal:${userId}`, AI_RATE_LIMIT, AI_RATE_WINDOW_MS)
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSec) } }
+    )
+  }
+
   try {
     const body = (await request.json()) as Partial<AnalyzeMealRequest>
 

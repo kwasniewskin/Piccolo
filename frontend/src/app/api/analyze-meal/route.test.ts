@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+
+const mockAuth = vi.fn()
+vi.mock('@clerk/nextjs/server', () => ({
+  auth: () => mockAuth(),
+}))
+
 import { POST } from './route'
 
 const ORIGINAL_ENV = { ...process.env }
@@ -31,12 +37,19 @@ describe('POST /api/analyze-meal', () => {
   beforeEach(() => {
     process.env = { ...ORIGINAL_ENV, GEMINI_API_KEY: 'test-gemini-key' }
     delete process.env.OPENAI_API_KEY
+    mockAuth.mockResolvedValue({ userId: 'user_test_meal' })
   })
 
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV }
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('zwraca 401 gdy użytkownik nie jest zalogowany', async () => {
+    mockAuth.mockResolvedValueOnce({ userId: null })
+    const res = await POST(makeRequest({ prompt: '60g oats' }))
+    expect(res.status).toBe(401)
   })
 
   it('zwraca 400 gdy brak opisu, korekty i zdjęć', async () => {

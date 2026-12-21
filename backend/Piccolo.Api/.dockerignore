@@ -1,0 +1,9 @@
+bin/
+obj/
+backups/
+*.db
+*.db-shm
+*.db-wal
+appsettings.Local.json
+.vs/
+.vscode/
