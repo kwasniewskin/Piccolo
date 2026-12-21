@@ -3,10 +3,11 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 export default clerkMiddleware(async (auth, req) => {
   const pathname = req.nextUrl.pathname;
   
-  // Public routes - auth pages and static PWA/SEO assets (iOS Safari fetches manifest.json without cookies)
+  // Public routes - auth pages, privacy policy, and static PWA/SEO assets (iOS Safari fetches manifest.json without cookies)
   const isPublicPath =
     pathname.startsWith('/sign-in') ||
     pathname.startsWith('/sign-up') ||
+    pathname === '/privacy' ||
     pathname === '/manifest.json' ||
     pathname === '/robots.txt' ||
     pathname === '/sitemap.xml' ||
