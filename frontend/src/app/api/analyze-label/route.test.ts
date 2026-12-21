@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+
+const mockAuth = vi.fn()
+vi.mock('@clerk/nextjs/server', () => ({
+  auth: () => mockAuth(),
+}))
+
 import { POST } from './route'
 
 const ORIGINAL_ENV = { ...process.env }
@@ -19,12 +25,19 @@ describe('POST /api/analyze-label', () => {
       OPENAI_API_KEY: 'test-openai-key',
     }
     delete process.env.GEMINI_API_KEY
+    mockAuth.mockResolvedValue({ userId: 'user_test_label' })
   })
 
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV }
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('zwraca 401 gdy użytkownik nie jest zalogowany', async () => {
+    mockAuth.mockResolvedValueOnce({ userId: null })
+    const res = await POST(makeRequest({ images: ['data:image/jpeg;base64,LABEL123'] }))
+    expect(res.status).toBe(401)
   })
 
   it('zwraca 400 gdy brak obrazów w żądaniu', async () => {
@@ -72,5 +85,18 @@ describe('POST /api/analyze-label', () => {
 
     const [, init] = fetchMock.mock.calls[0]
     expect(JSON.parse(String(init?.body)).model).toBe('gpt-4o-mini')
+  })
+
+  it('zwraca 429 z nagłówkiem Retry-After po przekroczeniu limitu 20 żądań/min', async () => {
+    mockAuth.mockResolvedValue({ userId: 'user_rate_limit_label_test' })
+
+    for (let i = 0; i < 20; i++) {
+      const res = await POST(makeRequest({ images: [] }))
+      expect(res.status).toBe(400)
+    }
+
+    const blocked = await POST(makeRequest({ images: [] }))
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0)
   })
 })
