@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Piccolo.Api.Models;
 using Piccolo.Api.Services;
 
@@ -41,6 +42,7 @@ public class PartnerController : ControllerBase
     /// POST /api/partner/accept-code
     /// </summary>
     [HttpPost("accept-code")]
+    [EnableRateLimiting("partner-accept-code")]
     public async Task<ActionResult<ConnectionDto>> AcceptCode([FromBody] AcceptPairingCodeRequest request)
     {
         var userId = await _userService.GetCurrentUserIdAsync();

@@ -1,10 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { AiProviderError, callVisionJsonModel } from '@/lib/ai-provider';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+export const maxDuration = 60;
+
+const AI_RATE_LIMIT = 20;
+const AI_RATE_WINDOW_MS = 60_000;
 
 const LABEL_SYSTEM_PROMPT =
   "You are a nutrition assistant. Analyze the provided product packaging images and return ONLY a raw JSON object with no markdown fences. Fill these keys when visible: name (string), manufacturer (string), barcode (string - digit sequence beneath the barcode), weight (number - numeric grams or milliliters only), ingredients (string - full ingredient list), calories (number), protein (number), fat (number), saturatedFat (number), carbs (number), sugars (number), fiber (number), salt (number). Use nutrition values per 100g. If a field is missing from the images, return '' for text fields and 0 for numbers.";
 
 export async function POST(request: NextRequest) {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rateLimit = checkRateLimit(`analyze-label:${userId}`, AI_RATE_LIMIT, AI_RATE_WINDOW_MS);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSec) } }
+    );
+  }
+
   try {
     const { images } = await request.json();
 
