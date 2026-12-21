@@ -28,6 +28,8 @@ public static class CatalogImporter
         }
 
         string dbPath = "piccolo.db";
+        bool dbPathExplicit = false;
+        string? connectionArg = null;
         string? categoriesPath = null;
         string? jsonlPath = null;
         bool dryRun = false;
@@ -40,6 +42,10 @@ public static class CatalogImporter
             {
                 case "--db" when i + 1 < args.Length:
                     dbPath = args[++i];
+                    dbPathExplicit = true;
+                    break;
+                case "--connection" when i + 1 < args.Length:
+                    connectionArg = args[++i];
                     break;
                 case "--categories" when i + 1 < args.Length:
                     categoriesPath = args[++i];
@@ -65,14 +71,36 @@ public static class CatalogImporter
             }
         }
 
-        var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
-        optionsBuilder.UseSqlite($"Data Source={dbPath}");
+        string effectiveConnection;
+        bool isPostgres;
+        if (!string.IsNullOrWhiteSpace(connectionArg))
+        {
+            effectiveConnection = connectionArg.Trim();
+            isPostgres = DatabaseConnectionHelper.IsPostgres(effectiveConnection);
+            if (isPostgres)
+            {
+                effectiveConnection = DatabaseConnectionHelper.NormalizePostgresConnectionString(effectiveConnection);
+            }
+        }
+        else if (!dbPathExplicit && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DATABASE_URL")))
+        {
+            var envConn = Environment.GetEnvironmentVariable("DATABASE_URL")!.Trim();
+            isPostgres = DatabaseConnectionHelper.IsPostgres(envConn);
+            effectiveConnection = isPostgres
+                ? DatabaseConnectionHelper.NormalizePostgresConnectionString(envConn)
+                : envConn;
+        }
+        else
+        {
+            isPostgres = false;
+            effectiveConnection = $"Data Source={dbPath}";
+        }
 
-        await using var db = new AppDbContext(optionsBuilder.Options);
+        await using AppDbContext db = CreateDbContext(effectiveConnection, isPostgres);
 
         if (rollbackBatchId.HasValue)
         {
-            return await RollbackBatchAsync(db, dbPath, rollbackBatchId.Value, dryRun, skipBackup);
+            return await RollbackBatchAsync(db, dbPath, isPostgres, rollbackBatchId.Value, dryRun, skipBackup);
         }
 
         if (string.IsNullOrWhiteSpace(jsonlPath) || !File.Exists(jsonlPath))
@@ -97,8 +125,12 @@ public static class CatalogImporter
         var fileSha = await ComputeSha256Async(jsonlPath);
         Console.WriteLine($"Plik: {jsonlPath} (SHA256: {fileSha[..12]}...), poprawnych: {items.Count}, odrzuconych: {rejectedLines}");
 
-        // 2. Consistent backup before import (unless dry-run or skipped in tests)
-        if (!dryRun && !skipBackup && File.Exists(dbPath))
+        // 2. Consistent backup before import (SQLite only; skipped for PostgreSQL, dry-run, or tests)
+        if (isPostgres)
+        {
+            Console.WriteLine("Provider: PostgreSQL (SQLite VACUUM INTO backup skipped; use managed DB snapshots/PITR).");
+        }
+        else if (!dryRun && !skipBackup && File.Exists(dbPath))
         {
             var backupOk = await CreateAndVerifyBackupAsync(dbPath);
             if (!backupOk)
@@ -219,14 +251,34 @@ public static class CatalogImporter
             return 3;
         }
 
-        // 4. Post-import database integrity check
-        if (!await VerifyDatabaseIntegrityAsync(dbPath))
+        // 4. Post-import database integrity check (SQLite PRAGMA checks; skipped for PostgreSQL)
+        if (isPostgres)
+        {
+            Console.WriteLine("Post-import SQLite PRAGMA integrity check skipped for PostgreSQL.");
+        }
+        else if (!await VerifyDatabaseIntegrityAsync(dbPath))
         {
             Console.Error.WriteLine("OSTRZEZENIE: kontrola spojnosci po imporcie zwrocila bledy!");
             return 4;
         }
 
         return 0;
+    }
+
+    private static AppDbContext CreateDbContext(string connectionString, bool isPostgres)
+    {
+        if (isPostgres)
+        {
+            var pgOptions = new DbContextOptionsBuilder<PostgresAppDbContext>()
+                .UseNpgsql(connectionString)
+                .Options;
+            return new PostgresAppDbContext(pgOptions);
+        }
+
+        var sqliteOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connectionString)
+            .Options;
+        return new AppDbContext(sqliteOptions);
     }
 
     private static void FlushSourceRefs(
@@ -331,7 +383,7 @@ public static class CatalogImporter
         return existing.ToDictionary(kv => kv.Key, kv => kv.Value.Id);
     }
 
-    private static async Task<int> RollbackBatchAsync(AppDbContext db, string dbPath, int batchId, bool dryRun, bool skipBackup)
+    private static async Task<int> RollbackBatchAsync(AppDbContext db, string dbPath, bool isPostgres, int batchId, bool dryRun, bool skipBackup)
     {
         var batch = await db.ImportBatches.FirstOrDefaultAsync(b => b.Id == batchId);
         if (batch == null)
@@ -340,7 +392,7 @@ public static class CatalogImporter
             return 1;
         }
 
-        if (!dryRun && !skipBackup && File.Exists(dbPath))
+        if (!isPostgres && !dryRun && !skipBackup && File.Exists(dbPath))
         {
             if (!await CreateAndVerifyBackupAsync(dbPath))
                 return 2;
@@ -532,8 +584,8 @@ public static class CatalogImporter
     private static void PrintUsage()
     {
         Console.WriteLine("Uzycie:");
-        Console.WriteLine("  dotnet run -- import-catalog <products.v1.jsonl> [--categories categories.csv] [--db piccolo.db] [--dry-run]");
-        Console.WriteLine("  dotnet run -- import-catalog --rollback <batchId> [--db piccolo.db] [--dry-run]");
+        Console.WriteLine("  dotnet run -- import-catalog <products.v1.jsonl> [--categories categories.csv] [--db piccolo.db | --connection <connStr>] [--dry-run]");
+        Console.WriteLine("  dotnet run -- import-catalog --rollback <batchId> [--db piccolo.db | --connection <connStr>] [--dry-run]");
     }
 
     private sealed record CategoryRow(string Slug, string NamePl, string? ParentSlug);
