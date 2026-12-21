@@ -1,7 +1,7 @@
-# Fly.io configuration for Piccolo API (Warsaw region)
+# Fly.io configuration for Piccolo API (Frankfurt region — co-located with Neon EU Central)
 # Deploy from backend/Piccolo.Api: fly deploy
 app = 'piccolo-api'
-primary_region = 'waw'
+primary_region = 'fra'
 
 [build]
   dockerfile = 'Dockerfile'
