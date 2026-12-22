@@ -24,6 +24,7 @@ vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
   },
 }))
 
@@ -99,5 +100,62 @@ describe('ProductForm', () => {
 
     expect(toast.error).toHaveBeenCalledTimes(1)
     expect(api.createProduct).not.toHaveBeenCalled()
+  })
+
+  it('simulates saving without calling api.createProduct when Demo Mode label data was loaded', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          isDemo: true,
+          provider: 'demo',
+          name: 'Skyr Natural (Demo)',
+          manufacturer: 'Piccolo Demo Dairy',
+          barcode: '',
+          weight: 150,
+          ingredients: 'Skimmed milk (demo)',
+          calories: 64,
+          protein: 11,
+          fat: 0.2,
+          saturatedFat: 0.1,
+          carbs: 4,
+          sugars: 4,
+          fiber: 0,
+          salt: 0.1,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const origFileReader = globalThis.FileReader
+    class MockFileReader {
+      result = 'data:image/jpeg;base64,FAKE'
+      onloadend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readAsDataURL() {
+        this.onloadend?.()
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader)
+
+    try {
+      const { container } = render(<ProductForm />)
+      const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+      const file = new File(['dummy'], 'label.jpg', { type: 'image/jpeg' })
+      fireEvent.change(fileInput, { target: { files: [file] } })
+
+      await waitFor(() =>
+        expect(screen.getByDisplayValue('Skyr Natural (Demo)')).toBeInTheDocument()
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Zapisz' }))
+
+      await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(2))
+      expect(api.createProduct).not.toHaveBeenCalled()
+      expect(mockPush).toHaveBeenCalledWith('/?meal=lunch&date=2026-11-22')
+    } finally {
+      vi.stubGlobal('FileReader', origFileReader)
+      vi.unstubAllGlobals()
+    }
   })
 })

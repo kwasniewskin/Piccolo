@@ -277,6 +277,44 @@ function ProductFormContent({
       return;
     }
 
+    // In Demo Mode (after loading sample OCR data), simulate saving without writing to the shared catalog
+    if (isDemoLabel) {
+      onSave?.(formData);
+      toast.info(t('pf-demo-saved-toast'));
+      setFormData({
+        barcode: '',
+        name: '',
+        manufacturer: '',
+        calories: '',
+        protein: '',
+        fat: '',
+        saturatedFat: '',
+        carbs: '',
+        sugars: '',
+        fiber: '',
+        salt: '',
+        packageWeight: '',
+        defaultServing: '',
+        ingredients: '',
+        units: [],
+      });
+      setImagePreview(null);
+      setExistingProductId(null);
+      setIsDemoLabel(false);
+      const returnUrl = searchParams?.get('returnUrl');
+      const meal = searchParams?.get('meal');
+      const date = searchParams?.get('date');
+      if (meal && date) {
+        const targetUrl = returnUrl === '/' ? returnUrl : '/';
+        router.push(`${targetUrl}?meal=${meal}&date=${date}`);
+      } else if (onCancel) {
+        onCancel();
+      } else {
+        router.push('/');
+      }
+      return;
+    }
+
     setIsSaving(true);
 
     try {

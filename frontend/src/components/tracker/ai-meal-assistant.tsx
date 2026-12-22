@@ -676,7 +676,7 @@ export function AiMealAssistant({
         for (const ing of m.ingredients) {
           let product = ing.mode === 'db' ? ing.selectedProduct : null
 
-          if (!product && ing.saveToDatabase) {
+          if (!product && ing.saveToDatabase && !draft.isDemo) {
             const details = ing.newProductDetails
             const productName = (details?.name || ing.rawName).trim()
             if (!productName) {
@@ -1761,10 +1761,10 @@ function CompactIngredientRow({
       onUpdate((ing) => ({
         ...ing,
         rawName: scannedName,
-        sourceType: 'from_label_photo',
-        mode: 'new_product',
+        sourceType: data?.isDemo ? 'ai_estimated' : 'from_label_photo',
+        mode: data?.isDemo ? 'ai' : 'new_product',
         selectedProduct: null,
-        saveToDatabase: true,
+        saveToDatabase: !data?.isDemo,
         nutritionPer100g: {
           calories: Number(data.calories) || 0,
           protein: Number(data.protein) || 0,
