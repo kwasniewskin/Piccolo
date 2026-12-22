@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { AiProviderError, callVisionJsonModel } from '@/lib/ai-provider'
+import {
+  buildDemoMealResponse,
+  buildDemoRecalculateResponse,
+  isAiEnabledForUser,
+} from '@/lib/ai-access'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 export const maxDuration = 60
@@ -381,6 +386,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const aiAllowed = await isAiEnabledForUser(userId)
     const body = (await request.json()) as Partial<AnalyzeMealRequest>
 
     // Quick recalculation for a single edited ingredient (e.g., "high-protein cream cheese")
@@ -397,6 +403,12 @@ export async function POST(request: NextRequest) {
                 : 'Podaj nazwę składnika do przeliczenia.',
           },
           { status: 400 }
+        )
+      }
+
+      if (!aiAllowed) {
+        return NextResponse.json(
+          buildDemoRecalculateResponse(name, amountGrams, language)
         )
       }
 
@@ -460,6 +472,10 @@ export async function POST(request: NextRequest) {
       hasPartner: Boolean(body.context?.hasPartner),
       partnerName: body.context?.partnerName ?? null,
       language,
+    }
+
+    if (!aiAllowed) {
+      return NextResponse.json(buildDemoMealResponse(context))
     }
 
     const tomorrowDate = addDaysToIsoDate(context.currentDate, 1)

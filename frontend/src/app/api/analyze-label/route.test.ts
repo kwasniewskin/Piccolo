@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mockAuth = vi.fn()
+const mockGetUser = vi.fn()
 vi.mock('@clerk/nextjs/server', () => ({
   auth: () => mockAuth(),
+  clerkClient: async () => ({
+    users: {
+      getUser: (userId: string) => mockGetUser(userId),
+    },
+  }),
 }))
 
 import { POST } from './route'
@@ -98,5 +104,21 @@ describe('POST /api/analyze-label', () => {
     const blocked = await POST(makeRequest({ images: [] }))
     expect(blocked.status).toBe(429)
     expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0)
+  })
+
+  it('zwraca Tryb Demo bez wywołania AI gdy konto nie ma aiEnabled', async () => {
+    process.env.AI_ENFORCE_ALLOWLIST = 'true'
+    mockAuth.mockResolvedValueOnce({ userId: 'user_public_guest_label' })
+    mockGetUser.mockResolvedValueOnce({ publicMetadata: {} })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await POST(makeRequest({ images: ['data:image/jpeg;base64,DEMO'] }))
+    expect(res.status).toBe(200)
+    const data = await res.json()
+    expect(data.isDemo).toBe(true)
+    expect(data.provider).toBe('demo')
+    expect(data.name).toContain('Demo')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

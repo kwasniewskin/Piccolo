@@ -79,6 +79,7 @@ type EditableMealItem = {
 type MealDraftState = {
   aiSummary: string
   providerInfo?: string
+  isDemo?: boolean
   meals: EditableMealItem[]
 }
 
@@ -506,9 +507,13 @@ export function AiMealAssistant({
 
       setDraft({
         aiSummary: analyzed.aiSummary,
-        providerInfo: analyzed.model
-          ? `${analyzed.provider === 'gemini' ? 'Gemini' : 'OpenAI'} · ${analyzed.model}`
-          : undefined,
+        isDemo: Boolean(analyzed.isDemo || analyzed.provider === 'demo'),
+        providerInfo:
+          analyzed.provider === 'demo'
+            ? 'DEMO'
+            : analyzed.model
+              ? `${analyzed.provider === 'gemini' ? 'Gemini' : 'OpenAI'} · ${analyzed.model}`
+              : undefined,
         meals: resolvedMeals,
       })
 
@@ -1066,6 +1071,11 @@ export function AiMealAssistant({
 
       {/* Compact AI summary bar + Refine with AI */}
       <div className="flex flex-col gap-2 rounded-2xl bg-primary/10 p-3">
+        {draft.isDemo && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-amber-200">
+            {t('ai-demo-banner')}
+          </div>
+        )}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-start gap-2">
             <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
@@ -1669,7 +1679,10 @@ function CompactIngredientRow({
         showToast(data?.error || t('ai-recalc-failed'))
         return
       }
-      const { ingredient: nextIng } = data as RecalculateIngredientResponse
+      const { ingredient: nextIng, isDemo } = data as RecalculateIngredientResponse
+      if (isDemo) {
+        sonnerToast.info(t('ai-demo-recalc-toast'))
+      }
       const dbMatches = sortCandidatesLocalFirst(
         await api.searchProducts(nextIng.searchQuery, language)
       )
@@ -1721,6 +1734,9 @@ function CompactIngredientRow({
       if (!res.ok) {
         showToast(data?.error || t('ai-label-read-failed'))
         return
+      }
+      if (data?.isDemo) {
+        sonnerToast.info(t('ai-demo-label-toast'))
       }
 
       const barcode = typeof data.barcode === 'string' ? data.barcode.trim() : ''

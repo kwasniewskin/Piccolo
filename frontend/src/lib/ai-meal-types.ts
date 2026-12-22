@@ -74,12 +74,14 @@ export type AnalyzeMealRequest = {
 export type AnalyzeMealResponse = {
   meals: AiMealDraftItem[]
   aiSummary: string
-  provider?: 'openai' | 'gemini'
+  provider?: 'openai' | 'gemini' | 'demo'
   model?: string
+  isDemo?: boolean
 }
 
 export type RecalculateIngredientResponse = {
   ingredient: AiAnalyzedIngredient
-  provider?: 'openai' | 'gemini'
+  provider?: 'openai' | 'gemini' | 'demo'
   model?: string
+  isDemo?: boolean
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { AiProviderError, callVisionJsonModel } from '@/lib/ai-provider';
+import { buildDemoLabelResponse, isAiEnabledForUser } from '@/lib/ai-access';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
@@ -33,6 +34,11 @@ export async function POST(request: NextRequest) {
         { error: 'No images provided in request' },
         { status: 400 }
       );
+    }
+
+    const aiAllowed = await isAiEnabledForUser(userId);
+    if (!aiAllowed) {
+      return NextResponse.json(buildDemoLabelResponse());
     }
 
     const { data: nutritionData } = await callVisionJsonModel<Record<string, unknown>>({

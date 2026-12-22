@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mockAuth = vi.fn()
+const mockGetUser = vi.fn()
 vi.mock('@clerk/nextjs/server', () => ({
   auth: () => mockAuth(),
+  clerkClient: async () => ({
+    users: {
+      getUser: (userId: string) => mockGetUser(userId),
+    },
+  }),
 }))
 
 import { POST } from './route'
@@ -268,5 +274,47 @@ describe('POST /api/analyze-meal', () => {
 
     const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
     expect(sentBody.systemInstruction.parts[0].text).toContain('Write aiSummary, dishName, tabLabel, and rawName in English.')
+  })
+
+  it('returns Demo Mode meal and ingredient recalculation with 0 provider calls when aiEnabled is false', async () => {
+    process.env.AI_ENFORCE_ALLOWLIST = 'true'
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    mockAuth.mockResolvedValueOnce({ userId: 'user_public_guest_meal' })
+    mockGetUser.mockResolvedValueOnce({ publicMetadata: {} })
+
+    const mealRes = await POST(
+      makeRequest({
+        prompt: 'chicken and rice',
+        context: {
+          currentDate: '2026-12-22',
+          currentMeal: 'lunch',
+          isViewingPartner: false,
+          hasPartner: false,
+          language: 'en',
+        },
+      })
+    )
+    expect(mealRes.status).toBe(200)
+    const mealData = await mealRes.json()
+    expect(mealData.isDemo).toBe(true)
+    expect(mealData.provider).toBe('demo')
+    expect(mealData.aiSummary).toContain('[DEMO]')
+    expect(mealData.meals[0].ingredients.length).toBeGreaterThan(0)
+
+    mockAuth.mockResolvedValueOnce({ userId: 'user_public_guest_meal' })
+    mockGetUser.mockResolvedValueOnce({ publicMetadata: {} })
+
+    const recalcRes = await POST(
+      makeRequest({
+        recalculateIngredient: { name: 'Skyr', amountGrams: 150, language: 'en' },
+      })
+    )
+    expect(recalcRes.status).toBe(200)
+    const recalcData = await recalcRes.json()
+    expect(recalcData.isDemo).toBe(true)
+    expect(recalcData.provider).toBe('demo')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

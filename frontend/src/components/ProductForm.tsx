@@ -78,6 +78,7 @@ function ProductFormContent({
 
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isDemoLabel, setIsDemoLabel] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [existingProductId, setExistingProductId] = useState<number | string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -191,6 +192,12 @@ function ProductFormContent({
         }
 
         const productData = await response.json();
+        if (productData.isDemo) {
+          setIsDemoLabel(true);
+          toast.info(t('ai-demo-label-toast'));
+        } else {
+          setIsDemoLabel(false);
+        }
 
         // Update form fields - only fill name, manufacturer, and weight when currently empty
         setFormData(prev => ({
@@ -416,6 +423,12 @@ function ProductFormContent({
           <p className="text-left text-sm mt-2 text-muted-foreground px-1 block">
             {t('pf-photo-help')}
           </p>
+
+          {isDemoLabel && (
+            <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium leading-relaxed text-amber-200">
+              {t('pf-demo-label-banner')}
+            </div>
+          )}
           
           <input
             ref={fileInputRef}

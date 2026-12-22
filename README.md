@@ -11,7 +11,9 @@
 
 **[Open Live App](https://piccolo.kwasniewski.dev)** · [Privacy Policy](https://piccolo.kwasniewski.dev/privacy)
 
-Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend (**Vercel**) with an **ASP.NET Core 10 + EF Core** REST API (**Fly.io Frankfurt `fra`**) backed by **Neon PostgreSQL (EU Central)** and **SQLite** for zero-config local dev — secured by **Clerk Production JWT** + **Google OAuth**, rate limiting, and **89 automated integration, unit, and UI tests**.
+> **Public demo note:** Anyone can sign in to explore the diary, 8,749-product search, serving units, and barcode scanner. Paid AI vision features (meal breakdown, ingredient recalculation, and label OCR) automatically run in a **zero-token Demo Mode** for public visitors and are enabled per account via Clerk `publicMetadata.aiEnabled`.
+
+Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend (**Vercel**) with an **ASP.NET Core 10 + EF Core** REST API (**Fly.io Frankfurt `fra`**) backed by **Neon PostgreSQL (EU Central)** and **SQLite** for zero-config local dev — secured by **Clerk Production JWT** + **Google OAuth**, rate limiting, and **95 automated integration, unit, and UI tests**.
 
 ---
 
@@ -83,7 +85,7 @@ flowchart LR
    * *Tradeoff:* Maintains two migration histories in exchange for frictionless local onboarding and seamless production scaling on Neon PostgreSQL + Fly.io.
 5. **Isolated Full-Stack Test Harness ([CustomWebApplicationFactory.cs](backend/Piccolo.Api.Tests/Helpers/CustomWebApplicationFactory.cs))**
    * *Decision:* Replace file-backed SQLite, Clerk JWKS validation, and live Open Food Facts HTTP calls with an in-memory SQLite connection, `TestAuthHandler`, and `MockOpenFoodFactsService` in xUnit, and mock `fetch`/Clerk in Vitest.
-   * *Tradeoff:* Enables deterministic, zero-secret CI runs across all 89 tests in seconds.
+   * *Tradeoff:* Enables deterministic, zero-secret CI runs across all 95 tests in seconds.
 
 ---
 
@@ -96,7 +98,7 @@ flowchart LR
 | **Auth & AI** | Clerk Production (`@clerk/nextjs` + JWKS verification + Google OAuth), Google Gemini Vision API, OpenAI Vision API |
 | **Data & ETL** | Python 3 ETL pipeline (`tools/catalog-etl/`, 8,749 products), C# `CatalogImporter` CLI (`--db` / `--connection`), Open Food Facts API |
 | **Deployment** | Cloudflare DNS, Vercel (Next.js PWA), Fly.io (`fra`, multi-stage Docker .NET 10), Neon PostgreSQL (`eu-central-1`) |
-| **Testing & CI** | xUnit + `WebApplicationFactory` (63 tests), Vitest + React Testing Library (26 tests), GitHub Actions |
+| **Testing & CI** | xUnit + `WebApplicationFactory` (63 tests), Vitest + React Testing Library (32 tests), GitHub Actions |
 
 ---
 
@@ -108,7 +110,7 @@ All suites run completely offline with mocked external dependencies:
 # Backend integration tests (63 xUnit tests)
 dotnet test backend/Piccolo.Api.Tests
 
-# Frontend typecheck & unit/component tests (26 Vitest tests across 7 files)
+# Frontend typecheck & unit/component tests (32 Vitest tests across 8 files)
 cd frontend
 npm run typecheck
 npm test
