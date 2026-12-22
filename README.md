@@ -1,14 +1,17 @@
 # Piccolo
 
+[![Live App](https://img.shields.io/badge/Live-piccolo.kwasniewski.dev-22C55E?style=flat&logo=vercel&logoColor=white)](https://piccolo.kwasniewski.dev)
 [![CI](https://github.com/kwasniewskin/Piccolo/actions/workflows/ci.yml/badge.svg)](https://github.com/kwasniewskin/Piccolo/actions/workflows/ci.yml)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](https://neon.tech/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22C55E.svg)](LICENSE)
 
-> **Mobile-first calorie and macro diary** featuring a multimodal AI meal assistant, real-time 1:1 partner sync, barcode scanning with Open Food Facts fallback, and a multi-source nutrition catalog.
+> **Mobile-first calorie and macro diary** featuring a multimodal AI meal assistant, real-time 1:1 partner sync, barcode scanning with Open Food Facts fallback, and a multi-source nutrition catalog of **8,749 products**.
 
-Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend with an **ASP.NET Core 10 + EF Core (SQLite / PostgreSQL)** REST API, secured by **Clerk JWT** authentication, rate limiting, and backed by **89 automated integration, unit, and UI tests**.
+**[Open Live App](https://piccolo.kwasniewski.dev)** · [Privacy Policy](https://piccolo.kwasniewski.dev/privacy)
+
+Built as a full-stack personal nutrition platform combining a **Next.js 16 + TypeScript** PWA frontend (**Vercel**) with an **ASP.NET Core 10 + EF Core** REST API (**Fly.io Frankfurt `fra`**) backed by **Neon PostgreSQL (EU Central)** and **SQLite** for zero-config local dev — secured by **Clerk Production JWT** + **Google OAuth**, rate limiting, and **89 automated integration, unit, and UI tests**.
 
 ---
 
@@ -34,7 +37,7 @@ Built as a full-stack personal nutrition platform combining a **Next.js 16 + Typ
   * View and log meals into your partner's diary while preserving an explicit `CreatedByUserId` audit trail on every entry.
 * **Security & Production Readiness**
   * Explicit server-side auth and per-user rate limiting on Next.js AI routes (`20 req/min`) and ASP.NET Core partner pairing (`5 req/min`), strict product ownership checks protecting verified catalog items, non-negative backend nutrition/amount validation, reverse-proxy header handling, and a `/health` readiness probe.
-  * Multi-stage non-root .NET 10 `Dockerfile` + `fly.toml` ready for **Fly.io** (`waw` region) paired with **Neon PostgreSQL** and **Vercel** over HTTPS (required for iOS Safari camera scanning and PWA install).
+  * Multi-stage non-root .NET 10 `Dockerfile` + `fly.toml` deployed to **Fly.io** (`fra` region) alongside **Neon PostgreSQL** (`eu-central-1`, **8,749** catalog products) and **Vercel** over HTTPS (required for iOS Safari camera scanning and PWA install).
 * **Serving Units, Custom Goals & Historical Integrity**
   * Per-product serving units (`portion`, `package`, `slice`, `spoon`, etc.) with personal recently-used serving quick rows.
   * Daily kcal and macro targets persisted per user, language-aware Open Food Facts lookups (`lc=en` / `lc=pl`), full English / Polish UI localization, and installable PWA configuration.
@@ -45,17 +48,17 @@ Built as a full-stack personal nutrition platform combining a **Next.js 16 + Typ
 
 ```mermaid
 flowchart LR
-    Client["Mobile / Desktop PWA\n(Next.js 16 · React 19 · Clerk)"]
+    Client["iPhone / Desktop PWA\n(piccolo.kwasniewski.dev · Vercel)"]
     Bff["Next.js Server Routes\n/api/analyze-meal · /api/analyze-label"]
-    Api["ASP.NET Core 10 Web API\n(Controllers · EF Core · JWT Auth)"]
-    Db[("SQLite (local)\nPostgreSQL (cloud)")]
+    Api["ASP.NET Core 10 Web API\n(Fly.io Frankfurt · Docker)"]
+    Db[("Neon PostgreSQL 18 (cloud)\nSQLite (local dev)")]
     Ai["AI Vision Providers\nGemini 3 Flash -> OpenAI GPT-4o"]
     Off["Open Food Facts API"]
-    Clerk["Clerk Auth & JWKS"]
+    Clerk["Clerk Production & JWKS\n+ Google OAuth"]
 
     Client -- "Session + JWT" --> Bff
     Client -- "Bearer JWT" --> Api
-    Client -- "Auth UI / Tokens" --> Clerk
+    Client -- "Auth UI / OAuth" --> Clerk
     Bff -- "Server-side API keys" --> Ai
     Api -- "Verify JWKS" --> Clerk
     Api --> Db
@@ -90,9 +93,9 @@ flowchart LR
 | :--- | :--- |
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript 5.7, Tailwind CSS 4, `lucide-react`, `sonner`, `react-zxing` |
 | **Backend** | ASP.NET Core 10, Entity Framework Core 10, SQLite / PostgreSQL (`Npgsql`), JWT Bearer Auth, Built-in Rate Limiter |
-| **Auth & AI** | Clerk (`@clerk/nextjs` + JWKS verification), Google Gemini Vision API, OpenAI Vision API |
-| **Data & ETL** | Python 3 ETL pipeline (`tools/catalog-etl/`), C# `CatalogImporter` CLI (`--db` / `--connection`), Open Food Facts API |
-| **Deployment** | Multi-stage Docker (.NET 10), Fly.io (`fly.toml`), Neon PostgreSQL, Vercel |
+| **Auth & AI** | Clerk Production (`@clerk/nextjs` + JWKS verification + Google OAuth), Google Gemini Vision API, OpenAI Vision API |
+| **Data & ETL** | Python 3 ETL pipeline (`tools/catalog-etl/`, 8,749 products), C# `CatalogImporter` CLI (`--db` / `--connection`), Open Food Facts API |
+| **Deployment** | Cloudflare DNS, Vercel (Next.js PWA), Fly.io (`fra`, multi-stage Docker .NET 10), Neon PostgreSQL (`eu-central-1`) |
 | **Testing & CI** | xUnit + `WebApplicationFactory` (63 tests), Vitest + React Testing Library (26 tests), GitHub Actions |
 
 ---
